@@ -13,6 +13,7 @@ import com.google.gson.JsonSerializationContext
 import com.google.gson.JsonSerializer
 import com.tharunbirla.librecuts.models.EditOperation
 import com.tharunbirla.librecuts.models.EditRecipe
+import com.tharunbirla.librecuts.models.KeyframeTrack
 import java.lang.reflect.Type
 
 object ProjectSerializer {
@@ -130,7 +131,7 @@ object ProjectSerializer {
         val recipe = gson.fromJson(json, EditRecipe::class.java)
         val sanitizedOps = recipe.operations.filterNot { 
             it is EditOperation.MuteAudio && (it.id.startsWith("skipped_unknown_") || it.id.startsWith("skipped_failed_"))
-        }
+        }.map(::sanitizeKeyframeTracks)
         return recipe.copy(operations = sanitizedOps)
     }
 
@@ -138,7 +139,55 @@ object ProjectSerializer {
         val recipe = gson.fromJson(reader, EditRecipe::class.java)
         val sanitizedOps = recipe.operations.filterNot { 
             it is EditOperation.MuteAudio && (it.id.startsWith("skipped_unknown_") || it.id.startsWith("skipped_failed_"))
-        }
+        }.map(::sanitizeKeyframeTracks)
         return recipe.copy(operations = sanitizedOps)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun sanitizeKeyframeTracks(operation: EditOperation): EditOperation {
+        fun safePoints(points: List<EditOperation.KeyframePoint>?): List<EditOperation.KeyframePoint> =
+            KeyframeTrack.canonicalize(points.orEmpty())
+
+        fun boundedScalar(
+            points: List<EditOperation.KeyframePoint>?,
+            min: Float,
+            max: Float
+        ): List<EditOperation.KeyframePoint> = safePoints(points).map {
+            it.copy(valueX = it.valueX.coerceIn(min, max))
+        }
+
+        return when (operation) {
+            is EditOperation.AddImageOverlay -> {
+                val mask = operation.maskConfig as? EditOperation.MaskConfig ?: EditOperation.MaskConfig()
+                operation.copy(
+                    positionKeyframes = KeyframeTrack.normalizedPositions(
+                        operation.positionKeyframes as? List<EditOperation.KeyframePoint> ?: emptyList()
+                    ),
+                    opacityKeyframes = boundedScalar(
+                        operation.opacityKeyframes as? List<EditOperation.KeyframePoint>, 0f, 1f
+                    ),
+                    speedKeyframes = boundedScalar(
+                        operation.speedKeyframes as? List<EditOperation.KeyframePoint>, 0.25f, 4f
+                    ),
+                    maskConfig = mask.copy(
+                        positionKeyframes = KeyframeTrack.normalizedPositions(
+                            mask.positionKeyframes as? List<EditOperation.KeyframePoint> ?: emptyList()
+                        ),
+                        sizeKeyframes = boundedScalar(mask.sizeKeyframes as? List<EditOperation.KeyframePoint>, 1f, 200f),
+                        rotationKeyframes = boundedScalar(mask.rotationKeyframes as? List<EditOperation.KeyframePoint>, -180f, 180f),
+                        featherKeyframes = boundedScalar(mask.featherKeyframes as? List<EditOperation.KeyframePoint>, 0f, 100f)
+                    )
+                )
+            }
+            is EditOperation.AddText -> operation.copy(
+                positionKeyframes = KeyframeTrack.normalizedPositions(
+                    operation.positionKeyframes as? List<EditOperation.KeyframePoint> ?: emptyList()
+                ),
+                opacityKeyframes = boundedScalar(
+                    operation.opacityKeyframes as? List<EditOperation.KeyframePoint>, 0f, 1f
+                )
+            )
+            else -> operation
+        }
     }
 }

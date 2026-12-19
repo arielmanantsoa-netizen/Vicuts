@@ -61,6 +61,17 @@
                 android:scaleType="fitCenter"
                 app:tint="@color/activeTool" />
 
+            <Button
+                android:id="@+id/btnKeyframeTrack"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="8dp"
+                android:text="Suivre"
+                android:textColor="@color/activeTool"
+                android:visibility="gone" />
+
             <ImageButton
                 android:id="@+id/btnKeyframeDone"
                 android:layout_width="40dp"

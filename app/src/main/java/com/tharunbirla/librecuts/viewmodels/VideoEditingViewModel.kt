@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tharunbirla.librecuts.models.EditOperation
 import com.tharunbirla.librecuts.models.EditRecipe
+import com.tharunbirla.librecuts.models.KeyframeTrack
 import com.tharunbirla.librecuts.models.TextPosition
 import com.tharunbirla.librecuts.models.VideoEditingUiState
 import com.tharunbirla.librecuts.models.VideoProject
@@ -210,8 +211,8 @@ class VideoEditingViewModel : ViewModel() {
 
         // Use WYSIWYG fractional coordinates if available, else fall back to enum position
         val positionPart = if (op.positionKeyframes.isNotEmpty()) {
-            val xExpr = buildFFmpegInterpolationExpr(op.positionKeyframes, useValueY = false, defaultValue = op.relativeX ?: 0.5f, startTimeMs = op.startTimeMs ?: 0L)
-            val yExpr = buildFFmpegInterpolationExpr(op.positionKeyframes, useValueY = true, defaultValue = op.relativeY ?: 0.5f, startTimeMs = op.startTimeMs ?: 0L)
+            val xExpr = buildFFmpegInterpolationExpr(op.positionKeyframes, useValueY = false, defaultValue = op.relativeX ?: 0.5f, startTimeMs = op.startTimeMs ?: 0L, normalizedPosition = true)
+            val yExpr = buildFFmpegInterpolationExpr(op.positionKeyframes, useValueY = true, defaultValue = op.relativeY ?: 0.5f, startTimeMs = op.startTimeMs ?: 0L, normalizedPosition = true)
             "x='(w*($xExpr))-(tw/2)':y='(h*($yExpr))-(th/2)'"
         } else if (op.hasCustomPosition()) {
             "x='(w*${op.relativeX})-(tw/2)':y='(h*${op.relativeY})-(th/2)'"
@@ -283,46 +284,17 @@ class VideoEditingViewModel : ViewModel() {
         useValueY: Boolean,
         defaultValue: Float,
         startTimeMs: Long,
-        timeVar: String = "t"
+        timeVar: String = "t",
+        normalizedPosition: Boolean = false
     ): String {
-        if (keyframes.isEmpty()) return defaultValue.toString()
-        val sorted = keyframes.sortedBy { it.timeMs }
-        val startSec = startTimeMs / 1000.0
-        val tRel = "($timeVar-$startSec)"
-        
-        if (sorted.size == 1) {
-            val v = if (useValueY) sorted[0].valueY else sorted[0].valueX
-            return v.toString()
-        }
-        
-        var expr = ""
-        val lastVal = if (useValueY) sorted.last().valueY else sorted.last().valueX
-        expr = lastVal.toString()
-        
-        for (i in sorted.size - 2 downTo 0) {
-            val k1 = sorted[i]
-            val k2 = sorted[i + 1]
-            val t1 = k1.timeMs / 1000.0
-            val t2 = k2.timeMs / 1000.0
-            val v1 = if (useValueY) k1.valueY else k1.valueX
-            val v2 = if (useValueY) k2.valueY else k2.valueX
-            
-            val diffVal = v2 - v1
-            val diffTime = t2 - t1
-            val segmentExpr = if (diffTime > 0) {
-                "$v1 + ($diffVal) * ($tRel - $t1) / ($diffTime)"
-            } else {
-                v1.toString()
-            }
-            
-            expr = "if(lt($tRel\\, $t2)\\, $segmentExpr\\, $expr)"
-        }
-        
-        val firstVal = if (useValueY) sorted.first().valueY else sorted.first().valueX
-        val firstTime = sorted.first().timeMs / 1000.0
-        expr = "if(lt($tRel\\, $firstTime)\\, $firstVal\\, $expr)"
-        
-        return expr
+        return KeyframeTrack.ffmpegExpression(
+            points = keyframes,
+            useValueY = useValueY,
+            defaultValue = defaultValue,
+            startTimeMs = startTimeMs,
+            timeVar = timeVar,
+            normalizedPosition = normalizedPosition
+        )
     }
 
     private fun formatColorForFFmpeg(colorHex: String): String {
@@ -508,8 +480,8 @@ class VideoEditingViewModel : ViewModel() {
                         if (op.maskConfig.shape != EditOperation.MaskShape.NONE) {
                             val maskLabel = "[mask_$stageIndex]"
                             val mc = op.maskConfig
-                            val cx = if (mc.positionKeyframes.isNotEmpty()) "(W*(" + buildFFmpegInterpolationExpr(mc.positionKeyframes, false, mc.relativeX, overlayStartMs, "T") + "))" else "W*${mc.relativeX}"
-                            val cy = if (mc.positionKeyframes.isNotEmpty()) "(H*(" + buildFFmpegInterpolationExpr(mc.positionKeyframes, true, mc.relativeY, overlayStartMs, "T") + "))" else "H*${mc.relativeY}"
+                            val cx = if (mc.positionKeyframes.isNotEmpty()) "(W*(" + buildFFmpegInterpolationExpr(mc.positionKeyframes, false, mc.relativeX, overlayStartMs, "T", true) + "))" else "W*${mc.relativeX}"
+                            val cy = if (mc.positionKeyframes.isNotEmpty()) "(H*(" + buildFFmpegInterpolationExpr(mc.positionKeyframes, true, mc.relativeY, overlayStartMs, "T", true) + "))" else "H*${mc.relativeY}"
                             val sizeExpr = if (mc.sizeKeyframes.isNotEmpty()) buildFFmpegInterpolationExpr(mc.sizeKeyframes, false, ((mc.relativeWidth + mc.relativeHeight) / 2f * 200f), overlayStartMs, "T") else null
                             val mw = if (sizeExpr != null) "(W*(($sizeExpr)/200))" else "W*${mc.relativeWidth}"
                             val mh = if (sizeExpr != null) "(H*(($sizeExpr)/200))" else "H*${mc.relativeHeight}"
@@ -540,13 +512,13 @@ class VideoEditingViewModel : ViewModel() {
                         val shortestPart = if (((isGif || isVideo) && op.isLooping) || (!isGif && !isVideo && (op.opacityKeyframes.isNotEmpty() || hasMaskKfs))) ":shortest=1" else ""
                         
                         val overlayX = if (op.positionKeyframes.isNotEmpty()) {
-                            val xExpr = buildFFmpegInterpolationExpr(op.positionKeyframes, useValueY = false, defaultValue = op.relativeX, startTimeMs = op.startTimeMs ?: 0L)
+                            val xExpr = buildFFmpegInterpolationExpr(op.positionKeyframes, useValueY = false, defaultValue = op.relativeX, startTimeMs = op.startTimeMs ?: 0L, normalizedPosition = true)
                             "x='(W*($xExpr))-(w/2)'"
                         } else {
                             "x='(W*${op.relativeX})-(w/2)'"
                         }
                         val overlayY = if (op.positionKeyframes.isNotEmpty()) {
-                            val yExpr = buildFFmpegInterpolationExpr(op.positionKeyframes, useValueY = true, defaultValue = op.relativeY, startTimeMs = op.startTimeMs ?: 0L)
+                            val yExpr = buildFFmpegInterpolationExpr(op.positionKeyframes, useValueY = true, defaultValue = op.relativeY, startTimeMs = op.startTimeMs ?: 0L, normalizedPosition = true)
                             "y='(H*($yExpr))-(h/2)'"
                         } else {
                             "y='(H*${op.relativeY})-(h/2)'"
@@ -974,8 +946,8 @@ class VideoEditingViewModel : ViewModel() {
                 
                 if (maskConfig.shape != EditOperation.MaskShape.NONE) {
                     val mc = maskConfig
-                    val cx = if (mc.positionKeyframes.isNotEmpty()) "(W*(" + buildFFmpegInterpolationExpr(mc.positionKeyframes, false, mc.relativeX, 0L, "T") + "))" else "W*${mc.relativeX}"
-                    val cy = if (mc.positionKeyframes.isNotEmpty()) "(H*(" + buildFFmpegInterpolationExpr(mc.positionKeyframes, true, mc.relativeY, 0L, "T") + "))" else "H*${mc.relativeY}"
+                    val cx = if (mc.positionKeyframes.isNotEmpty()) "(W*(" + buildFFmpegInterpolationExpr(mc.positionKeyframes, false, mc.relativeX, 0L, "T", true) + "))" else "W*${mc.relativeX}"
+                    val cy = if (mc.positionKeyframes.isNotEmpty()) "(H*(" + buildFFmpegInterpolationExpr(mc.positionKeyframes, true, mc.relativeY, 0L, "T", true) + "))" else "H*${mc.relativeY}"
                     val sizeExpr = if (mc.sizeKeyframes.isNotEmpty()) buildFFmpegInterpolationExpr(mc.sizeKeyframes, false, ((mc.relativeWidth + mc.relativeHeight) / 2f * 200f), 0L, "T") else null
                     val mw = if (sizeExpr != null) "(W*(($sizeExpr)/200))" else "W*${mc.relativeWidth}"
                     val mh = if (sizeExpr != null) "(H*(($sizeExpr)/200))" else "H*${mc.relativeHeight}"
@@ -1353,8 +1325,8 @@ class VideoEditingViewModel : ViewModel() {
         val maskMainOp = operations.filterIsInstance<EditOperation.MaskMain>().lastOrNull()
         if (maskMainOp != null && maskMainOp.maskConfig.shape != EditOperation.MaskShape.NONE) {
             val mc = maskMainOp.maskConfig
-            val cx = if (mc.positionKeyframes.isNotEmpty()) "(W*(" + buildFFmpegInterpolationExpr(mc.positionKeyframes, false, mc.relativeX, 0L, "T") + "))" else "W*${mc.relativeX}"
-            val cy = if (mc.positionKeyframes.isNotEmpty()) "(H*(" + buildFFmpegInterpolationExpr(mc.positionKeyframes, true, mc.relativeY, 0L, "T") + "))" else "H*${mc.relativeY}"
+            val cx = if (mc.positionKeyframes.isNotEmpty()) "(W*(" + buildFFmpegInterpolationExpr(mc.positionKeyframes, false, mc.relativeX, 0L, "T", true) + "))" else "W*${mc.relativeX}"
+            val cy = if (mc.positionKeyframes.isNotEmpty()) "(H*(" + buildFFmpegInterpolationExpr(mc.positionKeyframes, true, mc.relativeY, 0L, "T", true) + "))" else "H*${mc.relativeY}"
             val sizeExpr = if (mc.sizeKeyframes.isNotEmpty()) buildFFmpegInterpolationExpr(mc.sizeKeyframes, false, ((mc.relativeWidth + mc.relativeHeight) / 2f * 200f), 0L, "T") else null
             val mw = if (sizeExpr != null) "(W*(($sizeExpr)/200))" else "W*${mc.relativeWidth}"
             val mh = if (sizeExpr != null) "(H*(($sizeExpr)/200))" else "H*${mc.relativeHeight}"

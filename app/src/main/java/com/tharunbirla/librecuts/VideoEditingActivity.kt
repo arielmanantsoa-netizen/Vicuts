@@ -59,9 +59,11 @@ import com.tharunbirla.librecuts.customviews.DraggableTextOverlayView
 import com.tharunbirla.librecuts.customviews.DraggableImageOverlayView
 import com.tharunbirla.librecuts.customviews.ImageOverlayView
 import com.tharunbirla.librecuts.models.EditOperation
+import com.tharunbirla.librecuts.models.KeyframeTrack
 import com.tharunbirla.librecuts.models.VideoProject
 import com.tharunbirla.librecuts.models.TextPosition
 import com.tharunbirla.librecuts.models.id
+import com.tharunbirla.librecuts.tracking.MotionTrackingSession
 import kotlinx.coroutines.Job
 import com.tharunbirla.librecuts.services.FFmpegRenderEngine
 import com.tharunbirla.librecuts.utils.ErrorCode
@@ -452,6 +454,8 @@ class VideoEditingActivity : AppCompatActivity() {
     private var keyframeEditingToolbar: View? = null
     private var isKeyframeEditingMode = false
     private var activeKeyframeProperty = "Position" // "Position", "Opacity", or "Speed"
+    private var motionTrackingJob: Job? = null
+    private var motionTrackingRunId = 0
 
     // Segmented preview state
     private var previewJob: Job? = null
@@ -917,18 +921,17 @@ class VideoEditingActivity : AppCompatActivity() {
                         if (selectedId != null) {
                             val op = viewModel.project.value?.operations?.find { (it as? EditOperation.AddText)?.id == selectedId } as? EditOperation.AddText
                             if (op != null) {
-                                val globalTimeMs = getGlobalPosition()
-                                val start = op.startTimeMs ?: 0L
-                                val relativeTimeMs = globalTimeMs - start
-                                val currentList = op.positionKeyframes.toMutableList()
-                                val existingIndex = currentList.indexOfFirst { Math.abs(it.timeMs - relativeTimeMs) < 150 }
-                                val newPoint = EditOperation.KeyframePoint(relativeTimeMs, rx, ry)
-                                if (existingIndex != -1) {
-                                    currentList[existingIndex] = newPoint
-                                } else {
-                                    currentList.add(newPoint)
-                                }
-                                val newOp = op.copy(positionKeyframes = currentList)
+                                val relativeTimeMs = boundedOverlayLocalTime(
+                                    getGlobalPosition(), op.startTimeMs ?: 0L, op.endTimeMs
+                                )
+                                val newPoint = EditOperation.KeyframePoint(
+                                    relativeTimeMs, rx.coerceIn(0f, 1f), ry.coerceIn(0f, 1f)
+                                )
+                                val newOp = op.copy(
+                                    positionKeyframes = KeyframeTrack.normalizedPositions(
+                                        KeyframeTrack.upsert(op.positionKeyframes, newPoint)
+                                    )
+                                )
                                 viewModel.updateOperation(newOp)
                             }
                         }
@@ -940,18 +943,17 @@ class VideoEditingActivity : AppCompatActivity() {
                         if (selectedId != null) {
                             val op = viewModel.project.value?.operations?.find { (it as? EditOperation.AddText)?.id == selectedId } as? EditOperation.AddText
                             if (op != null) {
-                                val globalTimeMs = getGlobalPosition()
-                                val start = op.startTimeMs ?: 0L
-                                val relativeTimeMs = globalTimeMs - start
-                                val currentList = op.positionKeyframes.toMutableList()
-                                val existingIndex = currentList.indexOfFirst { Math.abs(it.timeMs - relativeTimeMs) < 150 }
-                                val newPoint = EditOperation.KeyframePoint(relativeTimeMs, relX, relY)
-                                if (existingIndex != -1) {
-                                    currentList[existingIndex] = newPoint
-                                } else {
-                                    currentList.add(newPoint)
-                                }
-                                val newOp = op.copy(positionKeyframes = currentList)
+                                val relativeTimeMs = boundedOverlayLocalTime(
+                                    getGlobalPosition(), op.startTimeMs ?: 0L, op.endTimeMs
+                                )
+                                val newPoint = EditOperation.KeyframePoint(
+                                    relativeTimeMs, relX.coerceIn(0f, 1f), relY.coerceIn(0f, 1f)
+                                )
+                                val newOp = op.copy(
+                                    positionKeyframes = KeyframeTrack.normalizedPositions(
+                                        KeyframeTrack.upsert(op.positionKeyframes, newPoint)
+                                    )
+                                )
                                 viewModel.updateOperation(newOp)
                             }
                         }
@@ -1134,18 +1136,17 @@ class VideoEditingActivity : AppCompatActivity() {
                         if (selectedId != null) {
                             val op = viewModel.project.value?.operations?.find { (it as? EditOperation.AddImageOverlay)?.id == selectedId } as? EditOperation.AddImageOverlay
                             if (op != null) {
-                                val globalTimeMs = getGlobalPosition()
-                                val start = op.startTimeMs ?: 0L
-                                val relativeTimeMs = globalTimeMs - start
-                                val currentList = op.positionKeyframes.toMutableList()
-                                val existingIndex = currentList.indexOfFirst { Math.abs(it.timeMs - relativeTimeMs) < 150 }
-                                val newPoint = EditOperation.KeyframePoint(relativeTimeMs, rx, ry)
-                                if (existingIndex != -1) {
-                                    currentList[existingIndex] = newPoint
-                                } else {
-                                    currentList.add(newPoint)
-                                }
-                                val newOp = op.copy(positionKeyframes = currentList)
+                                val relativeTimeMs = boundedOverlayLocalTime(
+                                    getGlobalPosition(), op.startTimeMs ?: 0L, op.endTimeMs
+                                )
+                                val newPoint = EditOperation.KeyframePoint(
+                                    relativeTimeMs, rx.coerceIn(0f, 1f), ry.coerceIn(0f, 1f)
+                                )
+                                val newOp = op.copy(
+                                    positionKeyframes = KeyframeTrack.normalizedPositions(
+                                        KeyframeTrack.upsert(op.positionKeyframes, newPoint)
+                                    )
+                                )
                                 viewModel.updateOperation(newOp)
                             }
                         }
@@ -1157,18 +1158,17 @@ class VideoEditingActivity : AppCompatActivity() {
                         if (selectedId != null) {
                             val op = viewModel.project.value?.operations?.find { (it as? EditOperation.AddImageOverlay)?.id == selectedId } as? EditOperation.AddImageOverlay
                             if (op != null) {
-                                val globalTimeMs = getGlobalPosition()
-                                val start = op.startTimeMs ?: 0L
-                                val relativeTimeMs = globalTimeMs - start
-                                val currentList = op.positionKeyframes.toMutableList()
-                                val existingIndex = currentList.indexOfFirst { Math.abs(it.timeMs - relativeTimeMs) < 150 }
-                                val newPoint = EditOperation.KeyframePoint(relativeTimeMs, relX, relY)
-                                if (existingIndex != -1) {
-                                    currentList[existingIndex] = newPoint
-                                } else {
-                                    currentList.add(newPoint)
-                                }
-                                val newOp = op.copy(positionKeyframes = currentList)
+                                val relativeTimeMs = boundedOverlayLocalTime(
+                                    getGlobalPosition(), op.startTimeMs ?: 0L, op.endTimeMs
+                                )
+                                val newPoint = EditOperation.KeyframePoint(
+                                    relativeTimeMs, relX.coerceIn(0f, 1f), relY.coerceIn(0f, 1f)
+                                )
+                                val newOp = op.copy(
+                                    positionKeyframes = KeyframeTrack.normalizedPositions(
+                                        KeyframeTrack.upsert(op.positionKeyframes, newPoint)
+                                    )
+                                )
                                 viewModel.updateOperation(newOp)
                             }
                         }
@@ -1839,6 +1839,9 @@ class VideoEditingActivity : AppCompatActivity() {
                 }
                 toolbar.findViewById<ImageButton>(R.id.btnKeyframeAction)?.setBounceClickListener {
                     handleKeyframeActionClick()
+                }
+                toolbar.findViewById<Button>(R.id.btnKeyframeTrack)?.setBounceClickListener {
+                    handleMotionTrackingClick()
                 }
                 toolbar.findViewById<com.google.android.material.slider.Slider>(R.id.sliderKeyframeValue)?.addOnChangeListener { _, value, fromUser ->
                     if (fromUser) {
@@ -7629,6 +7632,7 @@ class VideoEditingActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        cancelMotionTracking()
         if (::player.isInitialized) {
             player.pause()
         }
@@ -7639,6 +7643,7 @@ class VideoEditingActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        cancelMotionTracking()
         if (::sequenceTrackContainer.isInitialized) {
             pendingRenderRunnable?.let { sequenceTrackContainer.removeCallbacks(it) }
         }
@@ -8143,10 +8148,25 @@ class VideoEditingActivity : AppCompatActivity() {
         findViewById<android.widget.HorizontalScrollView>(R.id.editingControlsScroll)?.visibility = View.VISIBLE
     }
 
+    private fun boundedOverlayLocalTime(globalTimeMs: Long, startTimeMs: Long, endTimeMs: Long?): Long {
+        val local = (globalTimeMs - startTimeMs).coerceAtLeast(0L)
+        val localEnd = endTimeMs?.let { (it - startTimeMs).coerceAtLeast(0L) } ?: Long.MAX_VALUE
+        return local.coerceAtMost(localEnd)
+    }
+
     private fun enterKeyframeEditingMode(isText: Boolean) {
         val selectedId = viewModel.selectedOperationId.value ?: return
-        val project = viewModel.project.value ?: return
-        val op = project.operations.find { it.id == selectedId } ?: return
+        var project = viewModel.project.value ?: return
+        var op = project.operations.find { it.id == selectedId } ?: return
+
+        // A drag in ordinary image-edit mode is held by the view until commitImage().
+        // Commit before switching modes, otherwise the keyframe preview resets to the
+        // stale model coordinates and the first point captures the wrong position.
+        if (op is EditOperation.AddImageOverlay && draggableImageOverlay?.visibility == View.VISIBLE) {
+            draggableImageOverlay?.commitImage()
+            project = viewModel.project.value ?: project
+            op = project.operations.find { it.id == selectedId } ?: op
+        }
         
         isKeyframeEditingMode = true
         activeKeyframeProperty = "Position"
@@ -8158,6 +8178,7 @@ class VideoEditingActivity : AppCompatActivity() {
         // Show keyframe toolbar
         val toolbar = keyframeEditingToolbar ?: return
         toolbar.visibility = View.VISIBLE
+        updateKeyframeTrackButtonVisibility()
         
         toolbar.findViewById<Button>(R.id.btnKeyframeProperty)?.text = "Position"
         toolbar.findViewById<View>(R.id.layoutKeyframeSlider)?.visibility = View.GONE
@@ -8168,12 +8189,17 @@ class VideoEditingActivity : AppCompatActivity() {
             is EditOperation.AddText -> op.startTimeMs ?: 0L
             else -> 0L
         }
+        if (op is EditOperation.AddImageOverlay) {
+            (viewModel.project.value?.operations?.find { it.id == selectedId } as? EditOperation.AddImageOverlay)
+                ?.let { draggableImageOverlay?.activateForEdit(it) }
+        }
         seekToGlobalPosition(startTime, force = true)
         
         updateDraggableOverlayFromKeyframes(startTime)
     }
 
     private fun exitKeyframeEditingMode() {
+        cancelMotionTracking()
         isKeyframeEditingMode = false
         keyframeEditingToolbar?.visibility = View.GONE
         
@@ -8215,6 +8241,9 @@ class VideoEditingActivity : AppCompatActivity() {
         
         popup.setOnMenuItemClickListener { item ->
             activeKeyframeProperty = item.title.toString()
+            if (activeKeyframeProperty != "Position" && motionTrackingJob?.isActive == true) {
+                cancelMotionTracking()
+            }
             val toolbar = keyframeEditingToolbar ?: return@setOnMenuItemClickListener true
             toolbar.findViewById<Button>(R.id.btnKeyframeProperty)?.text = activeKeyframeProperty
             
@@ -8253,11 +8282,190 @@ class VideoEditingActivity : AppCompatActivity() {
                     }
                 }
             }
+            updateKeyframeTrackButtonVisibility()
             
             updateDraggableOverlayFromKeyframes(getGlobalPosition())
             true
         }
         popup.show()
+    }
+
+    private fun updateKeyframeTrackButtonVisibility() {
+        val selectedId = viewModel.selectedOperationId.value
+        val selectedOperation = viewModel.project.value?.operations?.find { it.id == selectedId }
+        val trackButton = keyframeEditingToolbar?.findViewById<Button>(R.id.btnKeyframeTrack) ?: return
+        val canTrack = isKeyframeEditingMode && activeKeyframeProperty == "Position" &&
+            selectedOperation is EditOperation.AddImageOverlay
+        trackButton.visibility = if (canTrack) View.VISIBLE else View.GONE
+        if (motionTrackingJob?.isActive != true) trackButton.text = "Suivre"
+    }
+
+    private fun cancelMotionTracking() {
+        motionTrackingRunId++
+        motionTrackingJob?.cancel()
+        motionTrackingJob = null
+        keyframeEditingToolbar?.findViewById<Button>(R.id.btnKeyframeTrack)?.text = "Suivre"
+    }
+
+    private fun handleMotionTrackingClick() {
+        if (motionTrackingJob?.isActive == true) {
+            cancelMotionTracking()
+            Toast.makeText(this, "Suivi annulé", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (activeKeyframeProperty != "Position") return
+
+        val selectedId = viewModel.selectedOperationId.value ?: return
+        val project = viewModel.project.value ?: return
+        val overlay = project.operations.find { it.id == selectedId } as? EditOperation.AddImageOverlay
+        if (overlay == null) {
+            Toast.makeText(this, "Sélectionnez un calque image", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!::player.isInitialized) return
+
+        val timelineStartMs = getGlobalPosition()
+        val clipStartMs = overlay.startTimeMs ?: 0L
+        val overlayEndMs = overlay.endTimeMs ?: Long.MAX_VALUE
+        if (timelineStartMs < clipStartMs || timelineStartMs > overlayEndMs) {
+            Toast.makeText(this, "Placez la tête de lecture dans la durée du calque", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val sequenceItems = getSequenceItems()
+        val sequenceIndex = player.currentMediaItemIndex
+        val item = sequenceItems.getOrNull(sequenceIndex)
+        if (item == null || item.isImage) {
+            Toast.makeText(this, "La source vidéo active est indisponible pour le suivi", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val segmentStartMs = sequenceItems.take(sequenceIndex).sumOf { it.trimmedDurationMs }
+        val segmentDurationMs = item.trimmedDurationMs.coerceAtLeast(0L)
+        val segmentEndMs = (segmentStartMs + segmentDurationMs).coerceAtLeast(segmentStartMs)
+        val timelineEndMs = minOf(overlayEndMs, segmentEndMs)
+        if (timelineEndMs <= timelineStartMs) {
+            Toast.makeText(this, "Aucune durée de suivi disponible", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val speed = item.speed.takeIf { it.isFinite() && it > 0f } ?: 1f
+        val sourceMinMs = item.trimStartMs.coerceAtLeast(0L)
+        val sourceMaxMs = item.trimEndMs.coerceAtLeast(sourceMinMs)
+        val elapsedTimelineMs = (timelineStartMs - segmentStartMs).coerceAtLeast(0L)
+        val sourceOffsetMs = (elapsedTimelineMs.toDouble() * speed).toLong()
+        val sourceStartMs = if (item.isReversed) {
+            (sourceMaxMs - sourceOffsetMs).coerceIn(sourceMinMs, sourceMaxMs)
+        } else {
+            (sourceMinMs + sourceOffsetMs).coerceIn(sourceMinMs, sourceMaxMs)
+        }
+        val localTimeMs = (timelineStartMs - clipStartMs).coerceAtLeast(0L)
+        val evaluatedPosition = KeyframeTrack.evaluatePosition(
+            overlay.positionKeyframes, localTimeMs, overlay.relativeX, overlay.relativeY
+        )
+        val anchorX = if (draggableImageOverlay?.visibility == View.VISIBLE) {
+            draggableImageOverlay?.getRelativeX() ?: evaluatedPosition.first
+        } else evaluatedPosition.first
+        val anchorY = if (draggableImageOverlay?.visibility == View.VISIBLE) {
+            draggableImageOverlay?.getRelativeY() ?: evaluatedPosition.second
+        } else evaluatedPosition.second
+
+        val request = try {
+            MotionTrackingSession.Request(
+                sourceUri = item.uri,
+                timelineStartMs = timelineStartMs,
+                timelineEndMs = timelineEndMs,
+                clipStartMs = clipStartMs,
+                sourceStartMs = sourceStartMs,
+                sourceMsPerTimelineMs = speed,
+                reverseSource = item.isReversed,
+                sourceMinMs = sourceMinMs,
+                sourceMaxMs = sourceMaxMs,
+                anchorX = anchorX,
+                anchorY = anchorY
+            )
+        } catch (error: IllegalArgumentException) {
+            Toast.makeText(this, error.message ?: "Paramètres de suivi invalides", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val runId = ++motionTrackingRunId
+        keyframeEditingToolbar?.findViewById<Button>(R.id.btnKeyframeTrack)?.text = "Annuler"
+        motionTrackingJob = lifecycleScope.launch {
+            try {
+                when (val result = MotionTrackingSession(this@VideoEditingActivity).run(request)) {
+                    is MotionTrackingSession.Result.Completed -> {
+                        applyTrackedPositionKeyframes(
+                            selectedId,
+                            localTimeMs,
+                            (timelineEndMs - clipStartMs).coerceAtLeast(localTimeMs),
+                            result.keyframes
+                        )
+                        Toast.makeText(
+                            this@VideoEditingActivity,
+                            "Suivi terminé : ${result.sampleCount} échantillons, ${result.keyframes.size} points conservés",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    is MotionTrackingSession.Result.LostTarget -> {
+                        if (result.keyframes.isEmpty()) {
+                            Toast.makeText(this@VideoEditingActivity, "Sujet perdu dès la première frame", Toast.LENGTH_LONG).show()
+                        } else {
+                            val elapsedSeconds = ((result.lastTrackedTimeMs - timelineStartMs).coerceAtLeast(0L)) / 1000f
+                            MaterialAlertDialogBuilder(this@VideoEditingActivity)
+                                .setTitle("Sujet perdu")
+                                .setMessage("Le suivi a tenu ${String.format(Locale.getDefault(), "%.1f", elapsedSeconds)} s. Appliquer les ${result.keyframes.size} points détectés ?")
+                                .setNegativeButton("Ignorer", null)
+                                .setPositiveButton("Appliquer") { _, _ ->
+                                    applyTrackedPositionKeyframes(
+                                        selectedId,
+                                        localTimeMs,
+                                        (result.lastTrackedTimeMs - clipStartMs).coerceAtLeast(localTimeMs),
+                                        result.keyframes
+                                    )
+                                }
+                                .show()
+                        }
+                    }
+                    is MotionTrackingSession.Result.Error -> {
+                        Log.e(TAG, "Motion tracking failed", result.cause)
+                        Toast.makeText(
+                            this@VideoEditingActivity,
+                            result.message,
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            } finally {
+                if (runId == motionTrackingRunId) {
+                    motionTrackingJob = null
+                    keyframeEditingToolbar?.findViewById<Button>(R.id.btnKeyframeTrack)?.text = "Suivre"
+                    updateKeyframeTrackButtonVisibility()
+                }
+            }
+        }
+    }
+
+    private fun applyTrackedPositionKeyframes(
+        operationId: String,
+        trackingStartLocalMs: Long,
+        trackingEndLocalMs: Long,
+        generatedKeyframes: List<EditOperation.KeyframePoint>
+    ) {
+        if (generatedKeyframes.isEmpty()) return
+        val current = (viewModel.project.value?.operations?.find { it.id == operationId }
+            as? EditOperation.AddImageOverlay) ?: return
+        val retainedOutsideTracking = current.positionKeyframes.filter {
+            it.timeMs < trackingStartLocalMs || it.timeMs > trackingEndLocalMs
+        }
+        val mergedTrack = KeyframeTrack.normalizedPositions(retainedOutsideTracking + generatedKeyframes)
+        viewModel.executeCommand(
+            com.tharunbirla.librecuts.commands.UpdateOperationCommand(operationId, "Track Image Position") { operation ->
+                if (operation is EditOperation.AddImageOverlay) {
+                    operation.copy(positionKeyframes = mergedTrack)
+                } else operation
+            }
+        )
+        updateDraggableOverlayFromKeyframes(getGlobalPosition())
     }
 
     private fun handleKeyframeActionClick() {
@@ -8272,16 +8480,27 @@ class VideoEditingActivity : AppCompatActivity() {
                 is EditOperation.AddText -> op.startTimeMs ?: 0L
                 else -> 0L
             }
-            val relativeTimeMs = globalTimeMs - start
+            val relativeTimeMs = when (op) {
+                is EditOperation.AddImageOverlay -> boundedOverlayLocalTime(globalTimeMs, start, op.endTimeMs)
+                is EditOperation.AddText -> boundedOverlayLocalTime(globalTimeMs, start, op.endTimeMs)
+                else -> (globalTimeMs - start).coerceAtLeast(0L)
+            }
             
             when (op) {
                 is EditOperation.AddImageOverlay -> {
                     when (activeKeyframeProperty) {
                         "Position" -> {
-                            val currentList = op.positionKeyframes.toMutableList()
-                            val existingIndex = currentList.indexOfFirst { Math.abs(it.timeMs - relativeTimeMs) < 150L }
-                            if (existingIndex != -1) currentList.removeAt(existingIndex) else currentList.add(EditOperation.KeyframePoint(relativeTimeMs, op.relativeX, op.relativeY))
-                            viewModel.updateOperation(op.copy(positionKeyframes = currentList))
+                            val updatedTrack = if (KeyframeTrack.nearestIndex(op.positionKeyframes, relativeTimeMs) != null) {
+                                KeyframeTrack.removeNearest(op.positionKeyframes, relativeTimeMs)
+                            } else {
+                                val position = KeyframeTrack.evaluatePosition(
+                                    op.positionKeyframes, relativeTimeMs, op.relativeX, op.relativeY
+                                )
+                                op.positionKeyframes + EditOperation.KeyframePoint(
+                                    relativeTimeMs, position.first, position.second
+                                )
+                            }
+                            viewModel.updateOperation(op.copy(positionKeyframes = KeyframeTrack.normalizedPositions(updatedTrack)))
                         }
                         "Opacity" -> {
                             val currentList = op.opacityKeyframes.toMutableList()
@@ -8346,10 +8565,17 @@ class VideoEditingActivity : AppCompatActivity() {
                 is EditOperation.AddText -> {
                     when (activeKeyframeProperty) {
                         "Position" -> {
-                            val currentList = op.positionKeyframes.toMutableList()
-                            val existingIndex = currentList.indexOfFirst { Math.abs(it.timeMs - relativeTimeMs) < 150L }
-                            if (existingIndex != -1) currentList.removeAt(existingIndex) else currentList.add(EditOperation.KeyframePoint(relativeTimeMs, op.relativeX ?: 0.5f, op.relativeY ?: 0.5f))
-                            viewModel.updateOperation(op.copy(positionKeyframes = currentList))
+                            val updatedTrack = if (KeyframeTrack.nearestIndex(op.positionKeyframes, relativeTimeMs) != null) {
+                                KeyframeTrack.removeNearest(op.positionKeyframes, relativeTimeMs)
+                            } else {
+                                val position = KeyframeTrack.evaluatePosition(
+                                    op.positionKeyframes, relativeTimeMs, op.relativeX ?: 0.5f, op.relativeY ?: 0.5f
+                                )
+                                op.positionKeyframes + EditOperation.KeyframePoint(
+                                    relativeTimeMs, position.first, position.second
+                                )
+                            }
+                            viewModel.updateOperation(op.copy(positionKeyframes = KeyframeTrack.normalizedPositions(updatedTrack)))
                         }
                         "Opacity" -> {
                             val currentList = op.opacityKeyframes.toMutableList()
@@ -8436,22 +8662,20 @@ class VideoEditingActivity : AppCompatActivity() {
                 when (op) {
                     is EditOperation.AddImageOverlay -> {
                         val start = op.startTimeMs ?: 0L
-                        val relativeTimeMs = globalTimeMs - start
+                        val relativeTimeMs = boundedOverlayLocalTime(globalTimeMs, start, op.endTimeMs)
                         val mc = op.maskConfig
                         when (activeKeyframeProperty) {
                             "Opacity" -> {
                                 val opacityValue = value / 100.0f
-                                val currentList = op.opacityKeyframes.toMutableList()
-                                val existingIndex = currentList.indexOfFirst { Math.abs(it.timeMs - relativeTimeMs) < 150L }
-                                val newPoint = EditOperation.KeyframePoint(relativeTimeMs, opacityValue)
-                                if (existingIndex != -1) currentList[existingIndex] = newPoint else currentList.add(newPoint)
+                                val currentList = KeyframeTrack.upsert(
+                                    op.opacityKeyframes, EditOperation.KeyframePoint(relativeTimeMs, opacityValue)
+                                )
                                 viewModel.updateOperation(op.copy(opacityKeyframes = currentList))
                             }
                             "Speed" -> {
-                                val currentList = op.speedKeyframes.toMutableList()
-                                val existingIndex = currentList.indexOfFirst { Math.abs(it.timeMs - relativeTimeMs) < 150L }
-                                val newPoint = EditOperation.KeyframePoint(relativeTimeMs, value)
-                                if (existingIndex != -1) currentList[existingIndex] = newPoint else currentList.add(newPoint)
+                                val currentList = KeyframeTrack.upsert(
+                                    op.speedKeyframes, EditOperation.KeyframePoint(relativeTimeMs, value)
+                                )
                                 viewModel.updateOperation(op.copy(speedKeyframes = currentList))
                             }
                             "Mask Size" -> {
@@ -8483,13 +8707,12 @@ class VideoEditingActivity : AppCompatActivity() {
                     }
                     is EditOperation.AddText -> {
                         val start = op.startTimeMs ?: 0L
-                        val relativeTimeMs = globalTimeMs - start
+                        val relativeTimeMs = boundedOverlayLocalTime(globalTimeMs, start, op.endTimeMs)
                         if (activeKeyframeProperty == "Opacity") {
                             val opacityValue = value / 100.0f
-                            val currentList = op.opacityKeyframes.toMutableList()
-                            val existingIndex = currentList.indexOfFirst { Math.abs(it.timeMs - relativeTimeMs) < 150L }
-                            val newPoint = EditOperation.KeyframePoint(relativeTimeMs, opacityValue)
-                            if (existingIndex != -1) currentList[existingIndex] = newPoint else currentList.add(newPoint)
+                            val currentList = KeyframeTrack.upsert(
+                                op.opacityKeyframes, EditOperation.KeyframePoint(relativeTimeMs, opacityValue)
+                            )
                             viewModel.updateOperation(op.copy(opacityKeyframes = currentList))
                         }
                     }
@@ -8554,24 +8777,28 @@ class VideoEditingActivity : AppCompatActivity() {
                     is EditOperation.AddText -> op.startTimeMs ?: 0L
                     else -> 0L
                 }
-                val relativeTimeMs = globalTimeMs - start
+                val relativeTimeMs = when (op) {
+                    is EditOperation.AddImageOverlay -> boundedOverlayLocalTime(globalTimeMs, start, op.endTimeMs)
+                    is EditOperation.AddText -> boundedOverlayLocalTime(globalTimeMs, start, op.endTimeMs)
+                    else -> (globalTimeMs - start).coerceAtLeast(0L)
+                }
                 hasKeyframe = when (op) {
                     is EditOperation.AddImageOverlay -> {
                         when (activeKeyframeProperty) {
-                            "Position" -> op.positionKeyframes.any { Math.abs(it.timeMs - relativeTimeMs) < 150L }
-                            "Opacity" -> op.opacityKeyframes.any { Math.abs(it.timeMs - relativeTimeMs) < 150L }
-                            "Speed" -> op.speedKeyframes.any { Math.abs(it.timeMs - relativeTimeMs) < 150L }
-                            "Mask Position" -> op.maskConfig.positionKeyframes.any { Math.abs(it.timeMs - relativeTimeMs) < 150L }
-                            "Mask Size" -> op.maskConfig.sizeKeyframes.any { Math.abs(it.timeMs - relativeTimeMs) < 150L }
-                            "Mask Rotation" -> op.maskConfig.rotationKeyframes.any { Math.abs(it.timeMs - relativeTimeMs) < 150L }
-                            "Mask Feather" -> op.maskConfig.featherKeyframes.any { Math.abs(it.timeMs - relativeTimeMs) < 150L }
+                            "Position" -> KeyframeTrack.nearestIndex(op.positionKeyframes, relativeTimeMs) != null
+                            "Opacity" -> KeyframeTrack.nearestIndex(op.opacityKeyframes, relativeTimeMs) != null
+                            "Speed" -> KeyframeTrack.nearestIndex(op.speedKeyframes, relativeTimeMs) != null
+                            "Mask Position" -> KeyframeTrack.nearestIndex(op.maskConfig.positionKeyframes, relativeTimeMs) != null
+                            "Mask Size" -> KeyframeTrack.nearestIndex(op.maskConfig.sizeKeyframes, relativeTimeMs) != null
+                            "Mask Rotation" -> KeyframeTrack.nearestIndex(op.maskConfig.rotationKeyframes, relativeTimeMs) != null
+                            "Mask Feather" -> KeyframeTrack.nearestIndex(op.maskConfig.featherKeyframes, relativeTimeMs) != null
                             else -> false
                         }
                     }
                     is EditOperation.AddText -> {
                         when (activeKeyframeProperty) {
-                            "Position" -> op.positionKeyframes.any { Math.abs(it.timeMs - relativeTimeMs) < 150L }
-                            "Opacity" -> op.opacityKeyframes.any { Math.abs(it.timeMs - relativeTimeMs) < 150L }
+                            "Position" -> KeyframeTrack.nearestIndex(op.positionKeyframes, relativeTimeMs) != null
+                            "Opacity" -> KeyframeTrack.nearestIndex(op.opacityKeyframes, relativeTimeMs) != null
                             else -> false
                         }
                     }
@@ -8588,10 +8815,10 @@ class VideoEditingActivity : AppCompatActivity() {
                     val relativeTimeMs = globalTimeMs - accumulatedStartMs
                     val mc = item.maskConfig
                     hasKeyframe = when (activeKeyframeProperty) {
-                        "Mask Position" -> mc.positionKeyframes.any { Math.abs(it.timeMs - relativeTimeMs) < 150L }
-                        "Mask Size" -> mc.sizeKeyframes.any { Math.abs(it.timeMs - relativeTimeMs) < 150L }
-                        "Mask Rotation" -> mc.rotationKeyframes.any { Math.abs(it.timeMs - relativeTimeMs) < 150L }
-                        "Mask Feather" -> mc.featherKeyframes.any { Math.abs(it.timeMs - relativeTimeMs) < 150L }
+                        "Mask Position" -> KeyframeTrack.nearestIndex(mc.positionKeyframes, relativeTimeMs) != null
+                        "Mask Size" -> KeyframeTrack.nearestIndex(mc.sizeKeyframes, relativeTimeMs) != null
+                        "Mask Rotation" -> KeyframeTrack.nearestIndex(mc.rotationKeyframes, relativeTimeMs) != null
+                        "Mask Feather" -> KeyframeTrack.nearestIndex(mc.featherKeyframes, relativeTimeMs) != null
                         else -> false
                     }
                 }
@@ -8619,7 +8846,14 @@ class VideoEditingActivity : AppCompatActivity() {
             when (op) {
                 is EditOperation.AddImageOverlay -> {
                     val start = op.startTimeMs ?: 0L
-                    val relativeTimeMs = globalTimeMs - start
+                    val end = op.endTimeMs ?: Long.MAX_VALUE
+                    if (globalTimeMs < start || globalTimeMs > end) {
+                        draggableImageOverlay?.visibility = View.GONE
+                        updateKeyframeActionButtonState(globalTimeMs)
+                        return
+                    }
+                    draggableImageOverlay?.visibility = View.VISIBLE
+                    val relativeTimeMs = boundedOverlayLocalTime(globalTimeMs, start, op.endTimeMs)
                     val interpolatedPos = if (op.positionKeyframes.isNotEmpty()) {
                         interpolateKeyframePosition(op.positionKeyframes, relativeTimeMs, op.relativeX, op.relativeY)
                     } else {
@@ -8745,23 +8979,7 @@ class VideoEditingActivity : AppCompatActivity() {
         timeMs: Long,
         defaultValue: Float
     ): Float {
-        if (keyframes.isEmpty()) return defaultValue
-        val sorted = keyframes.sortedBy { it.timeMs }
-        if (timeMs <= sorted.first().timeMs) {
-            return sorted.first().valueX
-        }
-        if (timeMs >= sorted.last().timeMs) {
-            return sorted.last().valueX
-        }
-        for (i in 0 until sorted.size - 1) {
-            val k1 = sorted[i]
-            val k2 = sorted[i + 1]
-            if (timeMs >= k1.timeMs && timeMs <= k2.timeMs) {
-                val progress = (timeMs - k1.timeMs).toFloat() / (k2.timeMs - k1.timeMs)
-                return k1.valueX + progress * (k2.valueX - k1.valueX)
-            }
-        }
-        return defaultValue
+        return KeyframeTrack.evaluateScalar(keyframes, timeMs, defaultValue)
     }
 
     private fun interpolateKeyframePosition(
@@ -8770,25 +8988,7 @@ class VideoEditingActivity : AppCompatActivity() {
         defaultX: Float,
         defaultY: Float
     ): Pair<Float, Float> {
-        if (keyframes.isEmpty()) return Pair(defaultX, defaultY)
-        val sorted = keyframes.sortedBy { it.timeMs }
-        if (timeMs <= sorted.first().timeMs) {
-            return Pair(sorted.first().valueX, sorted.first().valueY)
-        }
-        if (timeMs >= sorted.last().timeMs) {
-            return Pair(sorted.last().valueX, sorted.last().valueY)
-        }
-        for (i in 0 until sorted.size - 1) {
-            val k1 = sorted[i]
-            val k2 = sorted[i + 1]
-            if (timeMs >= k1.timeMs && timeMs <= k2.timeMs) {
-                val progress = (timeMs - k1.timeMs).toFloat() / (k2.timeMs - k1.timeMs)
-                val x = k1.valueX + progress * (k2.valueX - k1.valueX)
-                val y = k1.valueY + progress * (k2.valueY - k1.valueY)
-                return Pair(x, y)
-            }
-        }
-        return Pair(defaultX, defaultY)
+        return KeyframeTrack.evaluatePosition(keyframes, timeMs, defaultX, defaultY)
     }
 
     private fun showMaskBottomSheet() {
@@ -9007,6 +9207,3 @@ class VideoEditingActivity : AppCompatActivity() {
         private const val PICK_BACKGROUND_IMAGE_REQUEST = 6
     }
 }
-
-
-
